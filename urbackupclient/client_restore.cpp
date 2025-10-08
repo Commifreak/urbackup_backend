@@ -1026,20 +1026,18 @@ namespace restore
 			image.set("time_str", images[i].time_str);
 			image.set("letter", images[i].letter);
 
-			if (!images[i].assoc.empty())
+			JSON::Array assoc;
+			for (size_t j = 0; j < images[i].assoc.size(); ++j)
 			{
-				JSON::Array assoc;
-				for (size_t j = 0; j < images[i].assoc.size(); ++j)
-				{
-					JSON::Object image_assoc;
-					image_assoc.set("id", images[i].assoc[j].id);
-					image_assoc.set("time_s", images[i].assoc[j].time_s);
-					image_assoc.set("time_str", images[i].assoc[j].time_str);
-					image_assoc.set("letter", images[i].assoc[j].letter);
-					assoc.add(image_assoc);
-				}
-				image.set("assoc", assoc);
+				JSON::Object image_assoc;
+				image_assoc.set("id", images[i].assoc[j].id);
+				image_assoc.set("time_s", images[i].assoc[j].time_s);
+				image_assoc.set("time_str", images[i].assoc[j].time_str);
+				image_assoc.set("letter", images[i].assoc[j].letter);
+				assoc.add(image_assoc);
 			}
+			image.set("assoc", assoc);
+
 			ret.add(image);
 		}
 
@@ -1268,6 +1266,17 @@ namespace restore
 			}
 		}
 
+		if (curr_fix_gpt && fix_gpt)
+		{
+			std::string out;
+			int rc = os_popen("sgdisk --version", out);
+			if (rc != 0 || out.find("sgdisk") == std::string::npos)
+			{
+				Server->Log("sgdisk not available. Not able to fixup GPT table", LL_WARNING);
+				fix_gpt = false;
+			}
+		}
+
 		if(curr_fix_gpt && fix_gpt)
 		{
 			std::string fix_output;
@@ -1369,7 +1378,7 @@ void do_restore(void)
 		}
 		
 		std::string errmsg;
-		if(!do_restore_write_mbr(mbr_filename, out_device, false, errmsg))
+		if(!do_restore_write_mbr(mbr_filename, out_device, true, errmsg))
 		{
 			Server->Log(errmsg, LL_ERROR);
 			exit(2);
@@ -1927,11 +1936,16 @@ namespace restore
 	{
 		system("systemctl stop restore-client");
 
-		std::string internet_server_port = "55415";
-		if (server_url.find(":") != std::string::npos)
+		int internet_server_port = 55415;
+
+		if (next(server_url, 0, "urbackup://"))
 		{
-			internet_server_port = getafter(":", server_url);
-			server_url = getuntil(":", server_url);
+			server_url.erase(0, 11);
+			if (server_url.find(":") != std::string::npos)
+			{
+				internet_server_port = watoi(getafter(":", server_url));
+				server_url = getuntil(":", server_url);
+			}
 		}
 
 		std::string rnd;
@@ -1944,7 +1958,7 @@ namespace restore
 
 		writestring("internet_mode_enabled=true\n"
 			"internet_server=" + server_url + "\n"
-			"internet_server_port=" + internet_server_port + "\n"
+			"internet_server_port=" + std::to_string(internet_server_port) + "\n"
 			"internet_authkey=" + server_authkey + "\n"
 			"computername=" + clientname + "\n", "urbackup/data_1/settings.cfg");
 
